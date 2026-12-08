@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "opencode-quota-sidebar",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "OpenCode V2 sidebar: month-to-date token/cost usage, OpenCode Go quota windows, and Zen credit balance.",
   "type": "module",
   "license": "MIT",
