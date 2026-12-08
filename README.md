@@ -68,7 +68,7 @@ Then point `cli.json` at the checkout:
 | Sidebar data | Required | Where it comes from |
 | --- | --- | --- |
 | Tokens + cost | connected server | `client.session.stats` for the calendar month — no setup |
-| Go quota | OpenCode Go API key | `OPENCODE_GO_API_KEY` / `OPENCODE_API_KEY`, else the `opencode-go` credential in `~/.local/share/opencode/opencode.db` (written by `opencode auth login`), else a legacy `auth.json` in `~/.local/share/opencode/` or `~/.config/opencode/` |
+| Go quota | OpenCode Go API key or OpenCode account | `OPENCODE_GO_API_KEY` / `OPENCODE_API_KEY`, else the active `opencode-go` credential in `~/.local/share/opencode/opencode.db`, else the active `opencode` credential (V2 stores OpenCode Go under the shared `opencode` integration; its OAuth access token works), else a legacy `auth.json` in `~/.local/share/opencode/` or `~/.config/opencode/` |
 | Zen credits | OpenCode Console session | `/quota-login` (device-code flow), token stored in `$XDG_STATE_HOME/opencode/quota-sidebar/auth.json` — default `~/.local/state/opencode/quota-sidebar/auth.json` |
 
 Notes:

@@ -8,8 +8,10 @@
  *    requested range.
  *  - OpenCode Go subscription quota: the official usage endpoint
  *    (GET https://opencode.ai/zen/go/v1/usage) authenticated with the Go API
- *    key. Resolved from the environment, the V2 credential store in
- *    `opencode.db`, or a legacy `auth.json`. Each bar shows the window spend
+ *    key or the active OpenCode account access token. Resolved from the
+ *    environment, the V2 credential store in `opencode.db` (the `opencode-go`
+ *    integration or the shared `opencode` integration), or a legacy
+ *    `auth.json`. Each bar shows the window spend
  *    and the time left until it resets (e.g. "2h45m"), refreshed every poll
  *    interval and shortly after each assistant turn.
  *  - Zen credit balance: the console billing API
@@ -222,6 +224,29 @@ async function clearTokens(): Promise<void> {
 // OpenCode Go key
 // ---------------------------------------------------------------------------
 
+type CredentialValue = { key?: unknown; apiKey?: unknown; access?: unknown; expires?: unknown }
+
+/** Extract a usable bearer token from a stored credential value. */
+function credentialKey(value: string | undefined): string | undefined {
+  const raw = value?.trim()
+  if (!raw) return undefined
+  try {
+    const parsed = JSON.parse(raw) as CredentialValue
+    if (!parsed || typeof parsed !== "object") return raw
+    for (const candidate of [parsed.key, parsed.apiKey]) {
+      if (typeof candidate === "string" && candidate.trim()) return candidate.trim()
+    }
+    if (typeof parsed.access === "string" && parsed.access.trim()) {
+      const expires = typeof parsed.expires === "number" ? parsed.expires : Number(parsed.expires)
+      if (!Number.isFinite(expires) || expires <= 0 || expires > Date.now()) return parsed.access.trim()
+    }
+    return undefined
+  } catch {
+    // stored value is a bare key
+    return raw
+  }
+}
+
 async function readDbKey(): Promise<string | undefined> {
   try {
     const { Database } = await import("bun:sqlite")
@@ -230,17 +255,19 @@ async function readDbKey(): Promise<string | undefined> {
     const file = path.join(os.homedir(), ".local", "share", "opencode", "opencode.db")
     const db = new Database(file, { readonly: true })
     try {
-      const found = db
-        .query("select value from credential where integration_id = ? and active = 1 limit 1")
-        .get("opencode-go") as { value?: string } | undefined
-      if (!found?.value) return undefined
-      try {
-        const parsed = JSON.parse(found.value)
-        if (parsed && typeof parsed.key === "string") return parsed.key
-      } catch {
-        // stored value is a bare key
+      // V2 stores the OpenCode Go provider under the shared "opencode"
+      // integration. Prefer an explicit opencode-go API key when present,
+      // then fall back to the active OpenCode OAuth access token.
+      const rows = db
+        .query(
+          "select value from credential where integration_id in ('opencode-go', 'opencode') and active = 1 order by case integration_id when 'opencode-go' then 0 else 1 end",
+        )
+        .all() as Array<{ value?: string }>
+      for (const found of rows) {
+        const key = credentialKey(found?.value)
+        if (key) return key
       }
-      return found.value
+      return undefined
     } finally {
       db.close()
     }
@@ -566,8 +593,6 @@ export default Plugin.define({
       authLoaded = true
     }
 
-    let key: string | undefined
-    let keyResolved = false
     let disposed = false
     let refreshTimer: ReturnType<typeof setTimeout> | undefined
     let loginActive = false
@@ -595,10 +620,8 @@ export default Plugin.define({
     }
 
     const refreshQuota = async () => {
-      if (!keyResolved) {
-        key = await resolveGoKey()
-        keyResolved = true
-      }
+      // Re-resolve each poll so a refreshed OpenCode access token is picked up.
+      const key = await resolveGoKey()
       const result = await fetchGoQuota(key)
       if (disposed) return
       if ("error" in result) {
